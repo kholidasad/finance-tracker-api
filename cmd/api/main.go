@@ -38,8 +38,8 @@ func main() {
 		authGroup.GET("/transactions/summary", transactionHandler.Summary)
 	}
 
-	log.Println("api server running on :8080")
-	if err := r.Run(":8080"); err != nil {
+	log.Println("api server running on :" + cfg.Port)
+	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatalf("server failed: %v", err)
 	}
 }
