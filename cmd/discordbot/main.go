@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,37 @@ const (
 	rateLimitMax    = 5
 	rateLimitWindow = time.Minute
 )
+
+var (
+	reAmountMil = regexp.MustCompile(`(?i)(\d+)\s*(?:miliar|milyar)\b`)
+	reAmountJt  = regexp.MustCompile(`(?i)(\d+)\s*(?:jt|juta)\b`)
+	reAmountRb  = regexp.MustCompile(`(?i)(\d+)\s*(?:rb|ribu)\b`)
+	reAmountK   = regexp.MustCompile(`(?i)(\d+)\s*k\b`)
+)
+
+// normalizeAmountText converts Indonesian amount shorthand to full numbers
+// before sending to the AI, so the small LLM doesn't have to guess.
+// e.g. "500K" → "500000", "5jt" → "5000000", "25rb" → "25000"
+func normalizeAmountText(text string) string {
+	multiply := func(re *regexp.Regexp, factor float64, s string) string {
+		return re.ReplaceAllStringFunc(s, func(match string) string {
+			sub := re.FindStringSubmatch(match)
+			if len(sub) < 2 {
+				return match
+			}
+			n, err := strconv.ParseFloat(sub[1], 64)
+			if err != nil {
+				return match
+			}
+			return fmt.Sprintf("%.0f", n*factor)
+		})
+	}
+	text = multiply(reAmountMil, 1_000_000_000, text)
+	text = multiply(reAmountJt, 1_000_000, text)
+	text = multiply(reAmountRb, 1_000, text)
+	text = multiply(reAmountK, 1_000, text)
+	return text
+}
 
 type userBucket struct {
 	count       int
@@ -264,7 +296,7 @@ func handleAITransaction(s *discordgo.Session, m *discordgo.MessageCreate, txSer
 		return
 	}
 
-	text := strings.TrimSpace(strings.TrimPrefix(content, "!catat"))
+	text := normalizeAmountText(strings.TrimSpace(strings.TrimPrefix(content, "!catat")))
 	if text == "" {
 		s.ChannelMessageSend(m.ChannelID, "format: `!catat <ceritain transaksinya>`, contoh: `!catat beli kopi 25k`")
 		return
