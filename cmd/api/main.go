@@ -1,7 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"financetracker/internal/config"
 	"financetracker/internal/database"
@@ -24,22 +31,56 @@ func main() {
 
 	r := gin.Default()
 
-	r.POST("/auth/register", authHandler.Register)
-	r.POST("/auth/login", authHandler.Login)
+	// Limit request body to 1 MB to prevent resource exhaustion.
+	r.Use(func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		c.Next()
+	})
 
-	authGroup := r.Group("/")
-	authGroup.Use(middleware.AuthRequired(cfg.JWTSecret))
+	// Auth routes — rate limited to 10 requests/minute per IP to prevent brute force.
+	authLimiter := middleware.NewIPRateLimiter(10, time.Minute)
+	auth := r.Group("/auth")
+	auth.Use(authLimiter.Middleware())
 	{
-		authGroup.GET("/categories", categoryHandler.List)
-		authGroup.POST("/categories", categoryHandler.Create)
-
-		authGroup.POST("/transactions", transactionHandler.Create)
-		authGroup.GET("/transactions", transactionHandler.List)
-		authGroup.GET("/transactions/summary", transactionHandler.Summary)
+		auth.POST("/register", authHandler.Register)
+		auth.POST("/login", authHandler.Login)
+		auth.POST("/refresh", authHandler.RefreshToken)
 	}
 
-	log.Println("api server running on :" + cfg.Port)
-	if err := r.Run(":" + cfg.Port); err != nil {
-		log.Fatalf("server failed: %v", err)
+	protected := r.Group("/")
+	protected.Use(middleware.AuthRequired(cfg.JWTSecret))
+	{
+		protected.GET("/me", authHandler.Me)
+
+		protected.GET("/categories", categoryHandler.List)
+		protected.POST("/categories", categoryHandler.Create)
+
+		protected.POST("/transactions", transactionHandler.Create)
+		protected.GET("/transactions", transactionHandler.List)
+		protected.GET("/transactions/summary", transactionHandler.Summary)
 	}
+
+	srv := &http.Server{
+		Addr:    ":" + cfg.Port,
+		Handler: r,
+	}
+
+	go func() {
+		log.Println("api server running on :" + cfg.Port)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server failed: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	log.Println("shutting down server...")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Fatalf("server forced to shutdown: %v", err)
+	}
+	log.Println("server stopped")
 }

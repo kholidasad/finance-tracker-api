@@ -89,8 +89,9 @@ Aturan:
 - "valid" = false kalau pesan bukan pencatatan transaksi keuangan, atau nominal/kategorinya nggak jelas sama sekali. Isi "reason" dengan alasan singkat dalam bahasa Indonesia.
 - "amount" harus angka rupiah penuh. Konversi singkatan: "25k"/"25rb"/"25 ribu" jadi 25000, "5jt"/"5 juta" jadi 5000000.
 - "amount" harus lebih dari 0 dan masuk akal buat transaksi harian (di bawah 1 miliar). Kalau nggak masuk akal, set valid=false.
-- "category" singkat, huruf kecil, satu atau dua kata (misal "makan", "transport", "gaji"). Kalau ada kategori yang cocok maknanya di daftar berikut, PAKAI itu persis: [%s]
-- "note" opsional, ringkas detail tambahan dari pesan aslinya.
+- "category" adalah jenis/tipe dari transaksi, bukan nama itemnya. Kelompokkan ke jenis yang logis: kopi/teh/jus → "minuman", nasi/mie/ayam → "makan", ojek/bensin/parkir → "transport", netflix/game/bioskop → "hiburan", listrik/air/internet → "tagihan", gaji/bonus/freelance → "pendapatan". Maksimal dua kata, huruf kecil.
+- Kalau ada kategori yang cocok maknanya di daftar berikut, PAKAI itu persis. Daftar kategori yang sudah ada: [%s]
+- "note" opsional, ringkas detail tambahan dari pesan aslinya (misal lokasi, keterangan extra).
 - "type" adalah "expense" untuk pengeluaran, "income" untuk pemasukan. Default "expense" kalau ambigu tapi jelas ini transaksi.`, categoryList)
 
 	reqBody := chatRequest{
