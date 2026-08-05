@@ -24,10 +24,16 @@ func main() {
 	db := database.Connect(cfg)
 
 	txService := service.NewTransactionService(db)
+	budgetService := service.NewBudgetService(db)
+	recurService := service.NewRecurringService(db)
+	savingService := service.NewSavingService(db)
 
 	authHandler := &handlers.AuthHandler{DB: db, JWTSecret: cfg.JWTSecret}
 	categoryHandler := &handlers.CategoryHandler{DB: db}
 	transactionHandler := &handlers.TransactionHandler{DB: db, Service: txService}
+	budgetHandler := &handlers.BudgetHandler{DB: db, Service: budgetService, TxService: txService}
+	recurringHandler := &handlers.RecurringHandler{Service: recurService, TxService: txService}
+	savingHandler := &handlers.SavingHandler{Service: savingService}
 
 	r := gin.Default()
 
@@ -58,6 +64,20 @@ func main() {
 		protected.POST("/transactions", transactionHandler.Create)
 		protected.GET("/transactions", transactionHandler.List)
 		protected.GET("/transactions/summary", transactionHandler.Summary)
+		protected.DELETE("/transactions/:id", transactionHandler.Delete)
+		protected.PATCH("/transactions/:id", transactionHandler.Patch)
+
+		protected.POST("/budgets", budgetHandler.Set)
+		protected.GET("/budgets", budgetHandler.List)
+
+		protected.POST("/recurring", recurringHandler.Create)
+		protected.GET("/recurring", recurringHandler.List)
+		protected.DELETE("/recurring/:id", recurringHandler.Delete)
+
+		protected.POST("/goals", savingHandler.Create)
+		protected.GET("/goals", savingHandler.List)
+		protected.PATCH("/goals/:id/contribute", savingHandler.Contribute)
+		protected.DELETE("/goals/:id", savingHandler.Delete)
 	}
 
 	srv := &http.Server{

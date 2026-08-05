@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"financetracker/internal/currency"
 	"financetracker/internal/models"
 
 	"github.com/google/uuid"
@@ -51,19 +52,27 @@ func (s *TransactionService) FindOrCreateCategory(userID uuid.UUID, name, txType
 }
 
 // CreateTransaction inserts a transaction, creating the category if needed.
-// Used by both the REST API and the Discord bot so the logic only lives in one place.
-func (s *TransactionService) CreateTransaction(userID uuid.UUID, categoryName, txType string, amount float64, note, source string) (*models.Transaction, error) {
+// cur is the ISO 4217 currency code (e.g. "IDR", "USD"). originalAmount is the
+// amount in that currency; Amount is always stored in IDR after conversion.
+func (s *TransactionService) CreateTransaction(userID uuid.UUID, categoryName, txType string, originalAmt float64, note, source, cur string) (*models.Transaction, error) {
 	category, err := s.FindOrCreateCategory(userID, categoryName, txType)
 	if err != nil {
 		return nil, err
 	}
 
+	if cur == "" {
+		cur = "IDR"
+	}
+	idrAmount := currency.ToIDR(originalAmt, cur, 0)
+
 	tx := models.Transaction{
-		UserID:     userID,
-		CategoryID: category.ID,
-		Amount:     amount,
-		Note:       note,
-		Source:     source,
+		UserID:         userID,
+		CategoryID:     category.ID,
+		Amount:         idrAmount,
+		OriginalAmount: originalAmt,
+		Currency:       strings.ToUpper(cur),
+		Note:           note,
+		Source:         source,
 	}
 	if err := s.DB.Create(&tx).Error; err != nil {
 		return nil, err
@@ -71,6 +80,42 @@ func (s *TransactionService) CreateTransaction(userID uuid.UUID, categoryName, t
 
 	tx.Category = *category
 	return &tx, nil
+}
+
+// DeleteTransaction removes a transaction by ID, verifying ownership first.
+func (s *TransactionService) DeleteTransaction(userID, txID uuid.UUID) (*models.Transaction, error) {
+	var tx models.Transaction
+	if err := s.DB.Preload("Category").Where("id = ? AND user_id = ?", txID, userID).First(&tx).Error; err != nil {
+		return nil, err
+	}
+	return &tx, s.DB.Delete(&tx).Error
+}
+
+// LastTransaction returns the most recent transaction for a user.
+func (s *TransactionService) LastTransaction(userID uuid.UUID) (*models.Transaction, error) {
+	var tx models.Transaction
+	if err := s.DB.Preload("Category").Where("user_id = ?", userID).
+		Order("created_at desc").First(&tx).Error; err != nil {
+		return nil, err
+	}
+	return &tx, nil
+}
+
+// UpdateTransaction edits amount and/or note on a transaction the user owns.
+func (s *TransactionService) UpdateTransaction(userID, txID uuid.UUID, amount float64, note string) (*models.Transaction, error) {
+	var tx models.Transaction
+	if err := s.DB.Preload("Category").Where("id = ? AND user_id = ?", txID, userID).First(&tx).Error; err != nil {
+		return nil, err
+	}
+	if amount > 0 {
+		tx.Amount = amount
+		tx.OriginalAmount = amount
+		tx.Currency = "IDR"
+	}
+	if note != "" {
+		tx.Note = note
+	}
+	return &tx, s.DB.Save(&tx).Error
 }
 
 // CategoryNames returns the lowercase names of all categories a user already has.
@@ -127,18 +172,25 @@ func (s *TransactionService) FindOrCreateCategoryFuzzy(userID uuid.UUID, name, t
 // CreateTransactionFuzzy is CreateTransaction using fuzzy category matching.
 // Used by the AI-parsed Discord flow, where category names come from a model
 // and small spelling variance is expected.
-func (s *TransactionService) CreateTransactionFuzzy(userID uuid.UUID, categoryName, txType string, amount float64, note, source string) (*models.Transaction, error) {
+func (s *TransactionService) CreateTransactionFuzzy(userID uuid.UUID, categoryName, txType string, originalAmt float64, note, source, cur string) (*models.Transaction, error) {
 	category, err := s.FindOrCreateCategoryFuzzy(userID, categoryName, txType)
 	if err != nil {
 		return nil, err
 	}
 
+	if cur == "" {
+		cur = "IDR"
+	}
+	idrAmount := currency.ToIDR(originalAmt, cur, 0)
+
 	tx := models.Transaction{
-		UserID:     userID,
-		CategoryID: category.ID,
-		Amount:     amount,
-		Note:       note,
-		Source:     source,
+		UserID:         userID,
+		CategoryID:     category.ID,
+		Amount:         idrAmount,
+		OriginalAmount: originalAmt,
+		Currency:       strings.ToUpper(cur),
+		Note:           note,
+		Source:         source,
 	}
 	if err := s.DB.Create(&tx).Error; err != nil {
 		return nil, err

@@ -25,7 +25,7 @@ func Connect(cfg *config.Config) *gorm.DB {
 	// needed so gen_random_uuid() works as the default for primary keys
 	db.Exec(`CREATE EXTENSION IF NOT EXISTS pgcrypto`)
 
-	if err := db.AutoMigrate(&models.User{}, &models.Category{}, &models.Transaction{}); err != nil {
+	if err := db.AutoMigrate(&models.User{}, &models.Category{}, &models.Transaction{}, &models.Budget{}, &models.RecurringTransaction{}, &models.SavingGoal{}); err != nil {
 		log.Fatalf("failed to run migrations: %v", err)
 	}
 

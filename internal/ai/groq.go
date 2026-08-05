@@ -37,7 +37,8 @@ type ParsedTransaction struct {
 	Valid    bool    `json:"valid"`
 	Reason   string  `json:"reason"`
 	Type     string  `json:"type"`
-	Amount   float64 `json:"amount"`
+	Amount   float64 `json:"amount"`   // in original currency
+	Currency string  `json:"currency"` // ISO 4217 code, default "IDR"
 	Category string  `json:"category"`
 	Note     string  `json:"note"`
 }
@@ -83,12 +84,13 @@ func (c *Client) ParseTransaction(ctx context.Context, message string, existingC
 
 	systemPrompt := fmt.Sprintf(`Kamu adalah parser transaksi keuangan pribadi berbahasa Indonesia.
 Balas HANYA dengan JSON valid, tanpa teks lain, dengan struktur persis:
-{"valid": bool, "reason": string, "type": "income" atau "expense", "amount": number, "category": string, "note": string}
+{"valid": bool, "reason": string, "type": "income" atau "expense", "amount": number, "currency": string, "category": string, "note": string}
 
 Aturan:
 - "valid" = false kalau pesan bukan pencatatan transaksi keuangan, atau nominal/kategorinya nggak jelas sama sekali. Isi "reason" dengan alasan singkat dalam bahasa Indonesia.
-- "amount" harus angka rupiah penuh. Konversi singkatan: "25k"/"25rb"/"25 ribu" jadi 25000, "5jt"/"5 juta" jadi 5000000.
-- "amount" harus lebih dari 0 dan masuk akal buat transaksi harian (di bawah 1 miliar). Kalau nggak masuk akal, set valid=false.
+- "amount" adalah angka dalam mata uang aslinya. Konversi singkatan: "25k"/"25rb"/"25 ribu" jadi 25000, "5jt"/"5 juta" jadi 5000000.
+- "amount" harus lebih dari 0. Kalau nggak masuk akal, set valid=false.
+- "currency" adalah kode ISO 4217 mata uang (contoh: "IDR", "USD", "EUR", "SGD"). Default "IDR". Deteksi dari konteks: "$15" → USD, "€20" → EUR, "15 dolar" → USD.
 - "category" adalah jenis/tipe dari transaksi, bukan nama itemnya. Kelompokkan ke jenis yang logis: kopi/teh/jus → "minuman", nasi/mie/ayam → "makan", ojek/bensin/parkir → "transport", netflix/game/bioskop → "hiburan", listrik/air/internet → "tagihan", gaji/bonus/freelance → "pendapatan". Maksimal dua kata, huruf kecil.
 - Kalau ada kategori yang cocok maknanya di daftar berikut, PAKAI itu persis. Daftar kategori yang sudah ada: [%s]
 - "note" opsional, ringkas detail tambahan dari pesan aslinya (misal lokasi, keterangan extra).

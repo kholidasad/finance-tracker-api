@@ -21,6 +21,7 @@ type createTransactionRequest struct {
 	CategoryName string  `json:"category_name" binding:"required"`
 	Type         string  `json:"type" binding:"required,oneof=income expense"`
 	Amount       float64 `json:"amount" binding:"required,gt=0"`
+	Currency     string  `json:"currency"`      // optional, default "IDR"
 	Note         string  `json:"note"`
 }
 
@@ -33,13 +34,65 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 		return
 	}
 
-	tx, err := h.Service.CreateTransaction(userID, req.CategoryName, req.Type, req.Amount, req.Note, "app")
+	cur := req.Currency
+	if cur == "" {
+		cur = "IDR"
+	}
+
+	tx, err := h.Service.CreateTransaction(userID, req.CategoryName, req.Type, req.Amount, req.Note, "app", cur)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create transaction"})
 		return
 	}
 
 	c.JSON(http.StatusCreated, tx)
+}
+
+func (h *TransactionHandler) Delete(c *gin.Context) {
+	userID := c.MustGet("userID").(uuid.UUID)
+
+	txID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid transaction id"})
+		return
+	}
+
+	tx, err := h.Service.DeleteTransaction(userID, txID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "transaction not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, tx)
+}
+
+type patchTransactionRequest struct {
+	Amount float64 `json:"amount"`
+	Note   string  `json:"note"`
+}
+
+func (h *TransactionHandler) Patch(c *gin.Context) {
+	userID := c.MustGet("userID").(uuid.UUID)
+
+	txID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid transaction id"})
+		return
+	}
+
+	var req patchTransactionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	tx, err := h.Service.UpdateTransaction(userID, txID, req.Amount, req.Note)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "transaction not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, tx)
 }
 
 func (h *TransactionHandler) List(c *gin.Context) {
